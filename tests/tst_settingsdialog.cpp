@@ -135,6 +135,7 @@ class TestSettingsDialog : public QObject
 
 private slots:
     void init();
+    void languageComboStoresLocaleCodes_data();
     void languageComboStoresLocaleCodes();
     void archiveToolSettingsSurviveSavingOtherSettings();
     void unknownLanguageCodeFallsBackToSystemDefault_data();
@@ -201,15 +202,24 @@ void TestSettingsDialog::init()
 // System default plus one row per catalog, each shown in its own language
 // and carrying the locale code as item data - and the code is what reaches
 // the settings, never the display text.
+void TestSettingsDialog::languageComboStoresLocaleCodes_data()
+{
+    QTest::addColumn<QString>("code");
+    QTest::addColumn<QString>("name");
+    QTest::newRow("german") << QStringLiteral("de") << QStringLiteral("Deutsch");
+    QTest::newRow("simplified-chinese") << QStringLiteral("zh_CN") << QStringLiteral("简体中文");
+    QTest::newRow("traditional-chinese") << QStringLiteral("zh_TW") << QStringLiteral("繁體中文");
+}
+
 void TestSettingsDialog::languageComboStoresLocaleCodes()
 {
+    QFETCH(QString, code);
+    QFETCH(QString, name);
     SettingsDialog dialog(nullptr, quietQuery());
 
     const int languages = int(std::size(AppConstants::Languages::Available));
     QCOMPARE(dialog.ui->comboBox_language->count(), languages + 1);
     QCOMPARE(dialog.ui->comboBox_language->itemData(0).toString(), QString());
-    QCOMPARE(dialog.ui->comboBox_language->findData(QStringLiteral("zh_CN")), -1);
-    QCOMPARE(dialog.ui->comboBox_language->findData(QStringLiteral("zh_TW")), -1);
 
     for (int i = 0; i < languages; ++i) {
         const auto &language = AppConstants::Languages::Available.at(i);
@@ -219,24 +229,28 @@ void TestSettingsDialog::languageComboStoresLocaleCodes()
         QCOMPARE(dialog.ui->comboBox_language->itemText(i + 1), QString::fromUtf8(language.name));
     }
 
-    // Move to "Deutsch" and save: the stored value is the code, not the
+    // Select a language and save: the stored value is the code, not the
     // name and not the display text. The restart dialog for this real
     // change is what the recorder catches instead of blocking on. Selecting
     // by code keeps this independent of the order the languages are listed in.
-    const int deIndex = dialog.ui->comboBox_language->findData(QStringLiteral("de"));
-    QVERIFY(deIndex >= 0);
-    dialog.ui->comboBox_language->setCurrentIndex(deIndex);
-    QCOMPARE(dialog.ui->comboBox_language->currentData().toString(), QStringLiteral("de"));
+    const int index = dialog.ui->comboBox_language->findData(code);
+    QVERIFY(index >= 0);
+    QCOMPARE(dialog.ui->comboBox_language->itemText(index), name);
+    dialog.ui->comboBox_language->setCurrentIndex(index);
+    QCOMPARE(dialog.ui->comboBox_language->currentData().toString(), code);
 
     TestEnvironment::ModalRecorder recorder;
     recorder.start();
     QVERIFY(QMetaObject::invokeMethod(&dialog, "saveClicked"));
 
     QCOMPARE(SettingsManager::instance().getKey<QString>(AppConstants::SettingsKeys::Language),
-             QStringLiteral("de"));
+             code);
 
     QVERIFY(recorder.messageBoxSeen);
     QCOMPARE(recorder.title, QStringLiteral("Restart required"));
+    SettingsDialog restored(nullptr, quietQuery());
+    QCOMPARE(restored.ui->comboBox_language->currentData().toString(), code);
+    QCOMPARE(restored.ui->comboBox_language->currentText(), name);
 }
 
 // A code we no longer offer (a hand-edited file, a removed catalog): the
@@ -246,8 +260,7 @@ void TestSettingsDialog::unknownLanguageCodeFallsBackToSystemDefault_data()
 {
     QTest::addColumn<QString>("code");
     QTest::newRow("unknown") << QStringLiteral("xx");
-    QTest::newRow("removed-simplified-chinese") << QStringLiteral("zh_CN");
-    QTest::newRow("removed-traditional-chinese") << QStringLiteral("zh_TW");
+    QTest::newRow("unknown-with-region") << QStringLiteral("xx_YY");
 }
 
 void TestSettingsDialog::unknownLanguageCodeFallsBackToSystemDefault()

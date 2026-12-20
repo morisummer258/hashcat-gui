@@ -46,6 +46,8 @@ inline constexpr auto Available = std::to_array<Language>({
     {"sr", "Srpski"},
     {"tr", "Türkçe"},
     {"uk", "Українська"},
+    {"zh_CN", "简体中文"},
+    {"zh_TW", "繁體中文"},
 });
 // What a fresh install gets before anything was ever saved, and what the
 // dialog falls back to when the key holds a code that is no longer offered:

@@ -209,7 +209,7 @@ target_compile_definitions(hashcat-gui PRIVATE
 
 # Catalogs are hashcat-gui_<code>: .ts in the source tree, .qm in the build tree
 # (they do not exist at configure time, but qt_add_resources only needs paths).
-set(HASHCAT_GUI_TRANSLATIONS de es fr it ja ko pl pt_BR ru sr tr uk)
+set(HASHCAT_GUI_TRANSLATIONS de es fr it ja ko pl pt_BR ru sr tr uk zh_CN zh_TW)
 
 set(HASHCAT_GUI_TS_FILES ${HASHCAT_GUI_TRANSLATIONS})
 list(TRANSFORM HASHCAT_GUI_TS_FILES PREPEND translations/hashcat-gui_)

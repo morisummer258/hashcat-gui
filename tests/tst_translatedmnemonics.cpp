@@ -5,6 +5,7 @@
 
 #include "aboutdialog.h"
 #include "appconstants.h"
+#include "archiveimportdialog.h"
 #include "backendinfodialog.h"
 #include "hashcatquerytesthelpers.h"
 #include "identifydialog.h"
@@ -179,6 +180,10 @@ void TestTranslatedMnemonics::everySupportedLanguageHasUniqueMnemonics()
         {
             SettingsDialog dialog(nullptr, quietQuery());
             problems += dialogProblems(dialog, QStringLiteral("Settings"));
+        }
+        {
+            ArchiveImportDialog dialog{QString()};
+            problems += dialogProblems(dialog, QStringLiteral("Archive import"));
         }
         {
             IdentifyDialog dialog(nullptr, quietQuery());

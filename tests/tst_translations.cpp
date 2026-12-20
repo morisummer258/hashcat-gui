@@ -8,6 +8,8 @@
 
 #include <QDir>
 #include <QFile>
+#include <QLocale>
+#include <QTranslator>
 
 // What main() loads from and what the settings dialog offers have to be the
 // same thing: the catalogs are inside the binary - not files sitting next to
@@ -20,6 +22,8 @@ class TestTranslations : public QObject
 private slots:
     void everyOfferedLanguageIsEmbedded();
     void everyEmbeddedCatalogIsOffered();
+    void chineseCatalogsLoadByLocaleAndTranslateNewFeatures_data();
+    void chineseCatalogsLoadByLocaleAndTranslateNewFeatures();
 };
 
 // Every language the settings dialog offers must really arrive - a code
@@ -47,10 +51,6 @@ void TestTranslations::everyOfferedLanguageIsEmbedded()
 // offer is dead weight the dialog forgot about.
 void TestTranslations::everyEmbeddedCatalogIsOffered()
 {
-    QVERIFY2(!QFile::exists(QStringLiteral(":/i18n/hashcat-gui_zh_CN.qm")),
-             "the removed Simplified Chinese catalog is still embedded");
-    QVERIFY2(!QFile::exists(QStringLiteral(":/i18n/hashcat-gui_zh_TW.qm")),
-             "the removed Traditional Chinese catalog is still embedded");
 #ifndef HASHCAT_GUI_QM_EMBEDDED
     QSKIP("built without Qt6 LinguistTools - there are no catalogs to embed");
 #endif
@@ -73,6 +73,54 @@ void TestTranslations::everyEmbeddedCatalogIsOffered()
         QVERIFY2(offered, qPrintable(QStringLiteral("the catalog \"%1\" is not offered by the "
                                                     "settings dialog")
                                          .arg(catalog)));
+    }
+}
+
+void TestTranslations::chineseCatalogsLoadByLocaleAndTranslateNewFeatures_data()
+{
+    QTest::addColumn<QString>("code");
+    QTest::newRow("simplified-chinese") << QStringLiteral("zh_CN");
+    QTest::newRow("traditional-chinese") << QStringLiteral("zh_TW");
+}
+
+void TestTranslations::chineseCatalogsLoadByLocaleAndTranslateNewFeatures()
+{
+#ifndef HASHCAT_GUI_QM_EMBEDDED
+    QSKIP("built without Qt6 LinguistTools - there are no catalogs to load");
+#endif
+    QFETCH(QString, code);
+    QVERIFY(QFile::exists(QStringLiteral(":/i18n/hashcat-gui_%1.qm").arg(code)));
+    QTranslator translator;
+    QVERIFY2(translator.load(QLocale(code), QStringLiteral("hashcat-gui"), QStringLiteral("_"),
+                             QStringLiteral(":/i18n"), QStringLiteral(".qm")),
+             qPrintable(code));
+    QCOMPARE(translator.language(), code);
+    const QLocale loadedLocale(translator.language());
+    QCOMPARE(loadedLocale.language(), QLocale::Chinese);
+    QCOMPARE(loadedLocale.script(), code == QStringLiteral("zh_CN")
+                                        ? QLocale::SimplifiedHanScript
+                                        : QLocale::TraditionalHanScript);
+
+    struct Message {
+        const char *context;
+        const char *source;
+    };
+    const Message messages[]{
+        {"ArchiveImportDialog", "Import archive hashes"},
+        {"ArchiveImportDialog", "I&mport"},
+        {"MainWindow", "Task history"},
+        {"TaskHistoryWidget", "Reload history"},
+        {"TaskHistoryWidget", "Refresh recovery"},
+        {"TaskHistoryWidget", "Delete selected record"},
+        {"TaskHistoryWidget", "Delete all records"},
+        {"TaskHistoryWidget",
+         "Delete all task history records? This does not stop running tasks."}};
+    for (const Message &message : messages) {
+        const QString translated = translator.translate(message.context, message.source);
+        QVERIFY2(!translated.isEmpty() && translated != QString::fromUtf8(message.source),
+                 qPrintable(QStringLiteral("%1: %2/%3 has no translation")
+                                .arg(code, QString::fromUtf8(message.context),
+                                     QString::fromUtf8(message.source))));
     }
 }
 

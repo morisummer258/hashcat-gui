@@ -135,7 +135,7 @@ A submitted terminal does not report task completion to the GUI; history records
 
 The catalogs live in `translations/` and are compiled into the executable, so there is nothing to install at run time.
 
-The UI follows a supported environment language by default; an explicit language can be chosen instead. Unsupported languages use the English source text. Simplified and Traditional Chinese translations are no longer included.
+The UI follows a supported environment language by default; an explicit language can be chosen instead. Simplified and Traditional Chinese are supported, including archive import and task history. Unsupported languages use the English source text. Restart the application after changing the language in Settings.
 
 The catalogs are refreshed with:
 
