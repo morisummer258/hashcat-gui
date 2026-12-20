@@ -1,6 +1,6 @@
 # hashcat-gui
 
-[![CI Build](https://github.com/rgroesslinger/hashcat-gui/actions/workflows/ci.yml/badge.svg)](https://github.com/rgroesslinger/hashcat-gui/actions/workflows/ci.yml)
+[![CI Build](https://github.com/morisummer258/hashcat-gui/actions/workflows/ci.yml/badge.svg)](https://github.com/morisummer258/hashcat-gui/actions/workflows/ci.yml)
 [![build result](https://build.opensuse.org/projects/home:rgroesslinger/packages/hashcat-gui/badge.svg?type=default)](https://build.opensuse.org/package/show/home:rgroesslinger/hashcat-gui)
 
 A graphical user interface for [hashcat](https://github.com/hashcat/hashcat/), the password recovery utility.
@@ -98,6 +98,12 @@ ctest --test-dir build --output-on-failure
 ```
 
 The tests need the Qt6 Test module. If it is missing the build says so and simply has no tests to run. They need no display: they run with `QT_QPA_PLATFORM=offscreen`. To leave the tests out of the build entirely, configure with `-DBUILD_TESTING=OFF`.
+
+### GitHub Actions
+
+- **CI Build** (`.github/workflows/ci.yml`) runs on pushes and pull requests to `master`, and can also be started from the Actions tab. It builds and tests with GCC and Clang on Linux and Windows, plus an AddressSanitizer/UndefinedBehaviorSanitizer build on Linux. Qt translations are required in every build. JUnit reports and CTest logs are uploaded as artifacts for 14 days, including on test failures.
+- **Publish release binaries** (`.github/workflows/build-release.yml`) builds a Windows x64 ZIP and a Linux x86_64 AppImage. Use **Run workflow** in the Actions tab to build the selected branch or tag and download packages with SHA-256 checksums from the run's artifacts. Manual runs do not publish a release.
+- Publishing a GitHub Release also starts the packaging workflow. Update the `VERSION` in `CMakeLists.txt` before creating its tag; stable tags must be `vX.Y.Z` or `X.Y.Z` and match that version. Tags with suffixes such as `v0.10.0-rc1` must be marked as prereleases. Both packages must build and pass their deployment smoke tests before they are uploaded to the Release together with `SHA256SUMS.txt`. Pushing a tag alone does not start release packaging.
 
 ### Translations
 

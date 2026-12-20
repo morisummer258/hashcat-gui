@@ -3,25 +3,79 @@ name: Publish release binaries
 on:
   release:
     types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.release.tag_name || github.ref }}
+  cancel-in-progress: false
 
 # Keep parallelism low so we don't run OOM
 env:
   CMAKE_BUILD_PARALLEL_LEVEL: 2
 
 jobs:
-  build:
-    runs-on: windows-latest
+  metadata:
+    name: Validate package version
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      ref_name: ${{ steps.version.outputs.ref_name }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.release.tag_name || github.sha }}
 
-    # Uploading the asset is the only write to the repository.
-    permissions:
-      contents: write
+      - name: Read and validate version
+        id: version
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          IS_PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          version=$(sed -nE 's/^[[:space:]]*VERSION[[:space:]]+([0-9]+\.[0-9]+\.[0-9]+)[[:space:]]*$/\1/p' CMakeLists.txt)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+            echo 'Could not read a unique project version from CMakeLists.txt' >&2
+            exit 1
+          }
+          if [[ "$GITHUB_EVENT_NAME" == release ]]; then
+            [[ "$RELEASE_TAG" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-[[:alnum:]][[:alnum:].-]*)?$ ]] || {
+              echo 'Release tags must use vX.Y.Z or vX.Y.Z-prerelease' >&2
+              exit 1
+            }
+            tag_version="${RELEASE_TAG#v}"
+            [[ "$tag_version" == "$version" || "$tag_version" == "$version"-* ]] || {
+              echo "Release tag $RELEASE_TAG does not match project version $version" >&2
+              exit 1
+            }
+            if [[ "$tag_version" != "$version" && "$IS_PRERELEASE" != true ]]; then
+              echo 'Tags with a version suffix must be marked as prereleases' >&2
+              exit 1
+            fi
+            ref_name="$RELEASE_TAG"
+          else
+            ref_name="v$version-dev.$GITHUB_RUN_NUMBER"
+          fi
+          printf 'version=%s\nref_name=%s\n' "$version" "$ref_name" >> "$GITHUB_OUTPUT"
+
+  windows:
+    name: Windows ZIP
+    needs: metadata
+    runs-on: windows-2025
+    timeout-minutes: 60
 
     env:
-      REF_NAME: ${{ github.ref_name }}
+      REF_NAME: ${{ needs.metadata.outputs.ref_name }}
+      PACKAGE_VERSION: ${{ needs.metadata.outputs.version }}
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.release.tag_name || github.sha }}
 
       - name: Set up MSYS2 with UCRT64
         uses: msys2/setup-msys2@v2
@@ -31,6 +85,7 @@ jobs:
           install: |
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-qt6-base
             mingw-w64-ucrt-x86_64-qt6-tools
             mingw-w64-ucrt-x86_64-qt6-translations
@@ -40,7 +95,8 @@ jobs:
         shell: msys2 {0}
         run: |
           # Same configuration as the OBS packages
-          cmake -B build \
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
             -DCMAKE_BUILD_TYPE=Release \
             -DBUILD_TESTING=OFF \
             -DHASHCAT_GUI_REQUIRE_TRANSLATIONS=ON
@@ -60,44 +116,82 @@ jobs:
           alongside this file. The application itself is GPL-3.0-or-later
           (see LICENSE).
           EOF
-          cd "hashcat-gui-$REF_NAME/"
+          cd "hashcat-gui-$REF_NAME/" || exit 1
           windeployqt6.exe hashcat-gui.exe --release --compiler-runtime
+
+      - name: Smoke-test the deployed executable
+        shell: pwsh
+        run: |
+          $packageDir = Join-Path $env:GITHUB_WORKSPACE "hashcat-gui-$env:REF_NAME"
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $env:QT_QPA_PLATFORM = 'windows'
+          Remove-Item Env:QT_PLUGIN_PATH,Env:QT_QPA_PLATFORM_PLUGIN_PATH -ErrorAction SilentlyContinue
+          $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
+          $startInfo.FileName = Join-Path $packageDir 'hashcat-gui.exe'
+          $startInfo.WorkingDirectory = $packageDir
+          $startInfo.Arguments = '--version'
+          $startInfo.UseShellExecute = $false
+          $startInfo.RedirectStandardOutput = $true
+          $startInfo.RedirectStandardError = $true
+          $process = [System.Diagnostics.Process]::Start($startInfo)
+          $stdout = $process.StandardOutput.ReadToEndAsync()
+          $stderr = $process.StandardError.ReadToEndAsync()
+          if (-not $process.WaitForExit(30000)) {
+            $process.Kill($true)
+            throw 'The deployed executable timed out'
+          }
+          $output = $stdout.GetAwaiter().GetResult().Trim()
+          $errors = $stderr.GetAwaiter().GetResult()
+          if ($process.ExitCode -ne 0 -or $output -ne "hashcat-gui $env:PACKAGE_VERSION") {
+            throw "The deployed executable failed: exit=$($process.ExitCode), stdout=$output, stderr=$errors"
+          }
+          Write-Output $output
 
       - name: Zip release artifacts
         shell: msys2 {0}
         run: |
           zip -r "hashcat-gui-$REF_NAME-windows-x64.zip" "hashcat-gui-$REF_NAME"
+          sha256sum "hashcat-gui-$REF_NAME-windows-x64.zip" \
+            > "hashcat-gui-$REF_NAME-windows-x64.zip.sha256"
 
-      - name: Upload release asset
-        uses: softprops/action-gh-release@v2
+      - name: Upload Windows package
+        uses: actions/upload-artifact@v6
         with:
-          files: "hashcat-gui-${{ env.REF_NAME }}-windows-x64.zip"
-          fail_on_unmatched_files: true
+          name: release-windows-x64
+          path: |
+            hashcat-gui-${{ env.REF_NAME }}-windows-x64.zip
+            hashcat-gui-${{ env.REF_NAME }}-windows-x64.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
 
   appimage:
+    name: Linux AppImage
+    needs: metadata
     runs-on: ubuntu-26.04
-
-    # Uploading the asset is the only write to the repository.
-    permissions:
-      contents: write
+    timeout-minutes: 60
 
     env:
       ARCH: x86_64
-      REF_NAME: ${{ github.ref_name }}
+      REF_NAME: ${{ needs.metadata.outputs.ref_name }}
+      PACKAGE_VERSION: ${{ needs.metadata.outputs.version }}
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.release.tag_name || github.sha }}
 
       - name: Build AppImage
         run: |
-          sudo apt update
-          sudo apt install -y build-essential g++ cmake squashfs-tools \
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential g++ cmake ninja-build squashfs-tools \
             qt6-base-dev qt6-tools-dev qt6-l10n-tools qt6-translations-l10n qt6-wayland \
             desktop-file-utils xvfb xauth
 
           # /usr keeps the binary and desktop file where linuxdeploy looks.
-          cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
+            -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
             -DBUILD_TESTING=OFF -DHASHCAT_GUI_REQUIRE_TRANSLATIONS=ON
           cmake --build build
           DESTDIR="$PWD/AppDir" cmake --install build
@@ -117,11 +211,11 @@ jobs:
           EOF
 
           # Fetch tools from continuous releases.
-          mkdir -p tools && ( cd tools
-            curl -fsSLO https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
-            curl -fsSLO https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
-            curl -fsSLO https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
-            curl -fsSLO https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
+          mkdir -p tools && ( cd tools || exit 1
+            curl --retry 3 -fsSLO https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+            curl --retry 3 -fsSLO https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
+            curl --retry 3 -fsSLO https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+            curl --retry 3 -fsSLO https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
             chmod +x linuxdeploy-x86_64.AppImage linuxdeploy-plugin-qt-x86_64.AppImage \
               appimagetool-x86_64.AppImage )
 
@@ -139,8 +233,7 @@ jobs:
           # --runtime-file uses the static runtime; zstd compression is the default.
           # appimagetool derives .DirIcon from this PNG; linuxdeploy only adds the SVG.
           install -Dm644 src/icons/hicolor/256x256/apps/hashcat-gui.png AppDir/hashcat-gui.png
-          VERSION="${REF_NAME#v}"
-          APPIMAGE_EXTRACT_AND_RUN=1 VERSION="$VERSION" ./tools/appimagetool-x86_64.AppImage \
+          APPIMAGE_EXTRACT_AND_RUN=1 VERSION="$PACKAGE_VERSION" ./tools/appimagetool-x86_64.AppImage \
             --runtime-file ./tools/runtime-x86_64 --no-appstream \
             AppDir "hashcat-gui-$REF_NAME-$ARCH.AppImage"
 
@@ -148,10 +241,52 @@ jobs:
           # Extract-and-run keeps the check independent of FUSE in the runner.
           APP="./hashcat-gui-$REF_NAME-$ARCH.AppImage"
           out=$(APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a "$APP" --version)
-          [ -n "$out" ] || { echo "--version produced no output" >&2; false; }
+          [[ "$out" == "hashcat-gui $PACKAGE_VERSION" ]] || {
+            echo "Unexpected --version output: $out" >&2
+            exit 1
+          }
+          sha256sum "hashcat-gui-$REF_NAME-$ARCH.AppImage" \
+            > "hashcat-gui-$REF_NAME-$ARCH.AppImage.sha256"
 
-      - name: Upload release asset
+      - name: Upload Linux package
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-linux-x86_64
+          path: |
+            hashcat-gui-${{ env.REF_NAME }}-${{ env.ARCH }}.AppImage
+            hashcat-gui-${{ env.REF_NAME }}-${{ env.ARCH }}.AppImage.sha256
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+  publish:
+    name: Upload release assets
+    if: github.event_name == 'release'
+    needs: [metadata, windows, appimage]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download packages
+        uses: actions/download-artifact@v7
+        with:
+          pattern: release-*
+          path: artifacts
+          merge-multiple: true
+
+      - name: Verify package checksums
+        working-directory: artifacts
+        run: |
+          cat ./*.sha256 > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+
+      - name: Upload release assets
         uses: softprops/action-gh-release@v2
         with:
-          files: hashcat-gui-${{ env.REF_NAME }}-${{ env.ARCH }}.AppImage
+          tag_name: ${{ github.event.release.tag_name }}
+          files: |
+            artifacts/hashcat-gui-${{ needs.metadata.outputs.ref_name }}-windows-x64.zip
+            artifacts/hashcat-gui-${{ needs.metadata.outputs.ref_name }}-x86_64.AppImage
+            artifacts/SHA256SUMS.txt
           fail_on_unmatched_files: true

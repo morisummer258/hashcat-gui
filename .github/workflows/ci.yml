@@ -5,28 +5,43 @@ on:
     branches: [ master ]
   pull_request:
     branches: [ master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
+    name: ${{ matrix.compiler }}
     runs-on: ${{ matrix.runs-on }}
+    timeout-minutes: 45
     env:
       CMAKE_BUILD_PARALLEL_LEVEL: 4
       CTEST_PARALLEL_LEVEL: 4
     strategy:
+      fail-fast: false
       matrix:
         compiler: [linux-gcc, linux-clang, windows-gcc, windows-clang]
         include:
           - compiler: linux-gcc
-            runs-on: ubuntu-latest
+            runs-on: ubuntu-26.04
+            cc: gcc
             cxx: g++
           - compiler: linux-clang
-            runs-on: ubuntu-latest
+            runs-on: ubuntu-26.04
+            cc: clang
             cxx: clang++
           - compiler: windows-gcc
-            runs-on: windows-latest
+            runs-on: windows-2025
+            cc: gcc
             cxx: g++
           - compiler: windows-clang
-            runs-on: windows-latest
+            runs-on: windows-2025
+            cc: clang
             cxx: clang++
 
     steps:
@@ -34,27 +49,27 @@ jobs:
         uses: actions/checkout@v6
 
       # ----- Linux -----
-      # qt6-tools-dev + qt6-l10n-tools provide Qt6LinguistTools: the CMake
-      # package and the lupdate/lrelease binaries. Without them the build
-      # still works, just with no .qm, and tst_translations skips - it only
-      # checks that offered languages have an embedded catalog.
+      # Ubuntu 26.04 provides Qt >= 6.8. Require LinguistTools so the
+      # translation tests cannot silently skip missing embedded catalogs.
       - name: Install dependencies (Linux)
         if: runner.os == 'Linux'
         run: |
-          sudo apt update
-          sudo apt install -y build-essential g++ clang cmake \
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential g++ clang cmake ninja-build \
             qt6-base-dev qt6-tools-dev qt6-l10n-tools desktop-file-utils
 
       - name: Build (Linux)
         if: runner.os == 'Linux'
         run: |
-          cmake -B build -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} \
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} \
+            -DBUILD_TESTING=ON -DHASHCAT_GUI_REQUIRE_TRANSLATIONS=ON \
             -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
           cmake --build build
 
       - name: Test (Linux)
         if: runner.os == 'Linux'
-        run: ctest --test-dir build --output-on-failure --no-tests=error
+        run: ctest --test-dir build --output-on-failure --no-tests=error --output-junit test-results.xml
 
       # Validate desktop file
       - name: Validate the desktop entry (Linux)
@@ -67,10 +82,12 @@ jobs:
         uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
+          update: true
           install: |
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-clang
             mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-qt6-base
             mingw-w64-ucrt-x86_64-qt6-tools
 
@@ -78,7 +95,9 @@ jobs:
         if: runner.os == 'Windows'
         shell: msys2 {0}
         run: |
-          cmake -B build -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} \
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} \
+            -DBUILD_TESTING=ON -DHASHCAT_GUI_REQUIRE_TRANSLATIONS=ON \
             -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
           cmake --build build
 
@@ -92,14 +111,25 @@ jobs:
           # Needed to show Qt ctest failure output.
           # https://github.com/actions/runner/issues/1206
           QT_FORCE_STDERR_LOGGING: 1
-        run: ctest --test-dir build --output-on-failure --no-tests=error
+        run: ctest --test-dir build --output-on-failure --no-tests=error --output-junit test-results.xml
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: test-results-${{ matrix.compiler }}
+          path: |
+            build/test-results.xml
+            build/Testing/Temporary/*.log
+          retention-days: 14
 
   # The teardown order of the list widgets and the watcher lifetimes are
   # invariant territory: a sanitizer build runs the same suite on every push.
   # Leak detection stays off - Qt and the platform plugins keep allocations
   # alive past main(), which is not this code's leak to report.
   sanitizers:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
     env:
       CMAKE_BUILD_PARALLEL_LEVEL: 4
       CTEST_PARALLEL_LEVEL: 4
@@ -110,16 +140,28 @@ jobs:
 
       - name: Install dependencies
         run: |
-          sudo apt update
-          sudo apt install -y build-essential g++ cmake \
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential g++ cmake ninja-build \
             qt6-base-dev qt6-tools-dev qt6-l10n-tools desktop-file-utils
 
       - name: Build
         run: |
-          cmake -B build -DCMAKE_BUILD_TYPE=Debug \
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
+            -DBUILD_TESTING=ON -DHASHCAT_GUI_REQUIRE_TRANSLATIONS=ON \
             -DCMAKE_COMPILE_WARNING_AS_ERROR=ON \
             -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
           cmake --build build
 
       - name: Test
-        run: ctest --test-dir build --output-on-failure --no-tests=error
+        run: ctest --test-dir build --output-on-failure --no-tests=error --output-junit test-results.xml
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: test-results-sanitizers
+          path: |
+            build/test-results.xml
+            build/Testing/Temporary/*.log
+          retention-days: 14
