@@ -100,7 +100,7 @@
               <item>
                <widget class="QLineEdit" name="lineEdit_hashfile">
                <property name="toolTip">
-                 <string>The hash, a file of hashes, or a .hc22000/.hccapx WPA capture.</string>
+                 <string>The hash, a file of hashes, or a .hc22000/.hccapx WPA capture. Use Open to import encrypted ZIP or 7z archives.</string>
                </property>
                 <property name="enabled">
                  <bool>true</bool>
@@ -113,13 +113,13 @@
               <item>
                <widget class="QPushButton" name="pushButton_open_hashfile">
                 <property name="toolTip">
-                 <string>Choose a file of hashes.</string>
+                 <string>Choose a file of hashes, or extract hashes from an encrypted ZIP or 7z archive.</string>
                 </property>
                 <property name="text">
                  <string>Open…</string>
                 </property>
                 <property name="accessibleName">
-                 <string>Open hash file</string>
+                 <string>Open hash file or archive</string>
                 </property>
                </widget>
               </item>

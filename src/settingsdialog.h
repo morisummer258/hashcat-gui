@@ -104,6 +104,7 @@ private:
     // installed is named instead of just "select one", and Save keeps it
     // rather than storing the combo's empty selection (widgetValue()).
     QString m_configuredTerminal;
+    QJsonObject m_archiveToolSettings;
 
     bool m_sizedToContent = false;
 };

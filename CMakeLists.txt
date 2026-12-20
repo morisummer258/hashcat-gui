@@ -46,6 +46,16 @@ set(CMAKE_AUTOUIC_SEARCH_PATHS
 
 # Everything the application is made of except main().
 set(HASHCAT_GUI_SOURCES
+    src/taskhistorystore.h
+    src/taskhistorystore.cpp
+    src/taskhistorywidget.h
+    src/taskhistorywidget.cpp
+    src/archivehashparser.h
+    src/archivehashparser.cpp
+    src/archiveimporttask.h
+    src/archiveimporttask.cpp
+    src/archiveimportdialog.h
+    src/archiveimportdialog.cpp
     src/aboutdialog.h
     src/aboutdialog.cpp
     src/appconstants.h
@@ -199,7 +209,7 @@ target_compile_definitions(hashcat-gui PRIVATE
 
 # Catalogs are hashcat-gui_<code>: .ts in the source tree, .qm in the build tree
 # (they do not exist at configure time, but qt_add_resources only needs paths).
-set(HASHCAT_GUI_TRANSLATIONS de es fr it ja ko pl pt_BR ru sr tr uk zh_CN zh_TW)
+set(HASHCAT_GUI_TRANSLATIONS de es fr it ja ko pl pt_BR ru sr tr uk)
 
 set(HASHCAT_GUI_TS_FILES ${HASHCAT_GUI_TRANSLATIONS})
 list(TRANSFORM HASHCAT_GUI_TS_FILES PREPEND translations/hashcat-gui_)
@@ -250,6 +260,11 @@ endif()
 
 # Drives the executables, their registration and the analysis inputs.
 set(HASHCAT_GUI_TESTS
+    tst_taskhistorystore
+    tst_taskhistorywidget
+    tst_archivehashparser
+    tst_archiveimporttask
+    tst_archiveimportdialog
     tst_aboutdialog
     tst_argumentquoting
     tst_attackmodeview

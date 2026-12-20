@@ -79,6 +79,11 @@ int main(int argc, char *argv[])
 
     const QLocale uiLocale = language.isEmpty() ? QLocale() : QLocale(language);
 
+    QTranslator translator;
+    const bool translated =
+        translator.load(uiLocale, QStringLiteral("hashcat-gui"), QStringLiteral("_"),
+                        QStringLiteral(":/i18n"), QStringLiteral(".qm"));
+
     // Qt's own texts: windeployqt writes a combined qt_<locale>.qm next to the
     // executable, while a Qt install has qtbase_<locale>.qm in its translations
     // path. Try both names in both places.
@@ -87,19 +92,18 @@ int main(int argc, char *argv[])
             .filePath(QString(AppConstants::Files::QtTranslationsDirectory)),
         QLibraryInfo::path(QLibraryInfo::TranslationsPath)};
     QTranslator qtTranslator;
-    for (const QString &dir : qtTranslationDirs) {
-        if (qtTranslator.load(uiLocale, QStringLiteral("qtbase"), QStringLiteral("_"), dir,
-                              QStringLiteral(".qm"))
-            || qtTranslator.load(uiLocale, QStringLiteral("qt"), QStringLiteral("_"), dir,
-                                 QStringLiteral(".qm"))) {
-            QApplication::installTranslator(&qtTranslator);
-            break;
+    if (translated) {
+        // Standard dialogs follow the loaded catalog, including locale fallback.
+        const QLocale translationLocale(translator.language());
+        for (const QString &dir : qtTranslationDirs) {
+            if (qtTranslator.load(translationLocale, QStringLiteral("qtbase"), QStringLiteral("_"),
+                                  dir, QStringLiteral(".qm"))
+                || qtTranslator.load(translationLocale, QStringLiteral("qt"), QStringLiteral("_"),
+                                     dir, QStringLiteral(".qm"))) {
+                QApplication::installTranslator(&qtTranslator);
+                break;
+            }
         }
-    }
-
-    QTranslator translator;
-    if (translator.load(uiLocale, QStringLiteral("hashcat-gui"), QStringLiteral("_"),
-                        QStringLiteral(":/i18n"), QStringLiteral(".qm"))) {
         QApplication::installTranslator(&translator);
     }
 

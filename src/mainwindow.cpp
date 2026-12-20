@@ -7,10 +7,12 @@
 
 #include "aboutdialog.h"
 #include "appconstants.h"
+#include "archiveimportdialog.h"
 #include "attackmodeview.h"
 #include "backendinfodialog.h"
 #include "commandbuilder.h"
 #include "commandcontroller.h"
+#include "commandpreview.h"
 #include "examples.h"
 #include "examplesession.h"
 #include "fileutils.h"
@@ -31,6 +33,8 @@
 #include "shortcutsdialog.h"
 #include "statefile.h"
 #include "statewidgets.h"
+#include "taskhistorystore.h"
+#include "taskhistorywidget.h"
 #include "terminalcatalog.h"
 #include "ui_mainwindow.h"
 
@@ -42,6 +46,7 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFrame>
 #include <QIcon>
 #include <QIntValidator>
 #include <QKeySequence>
@@ -57,9 +62,12 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QStandardPaths>
+#include <QStatusBar>
 #include <QStyle>
+#include <QTabWidget>
 #include <QTimer>
 #include <QToolTip>
+#include <QVBoxLayout>
 
 #include <array>
 #include <utility>
@@ -157,6 +165,27 @@ MainWindow::MainWindow(QWidget *parent)
     m_potfileCheck = std::make_unique<PotfileCheck>(this);
 
     configureWidgets();
+    auto *historyTab = new QWidget(ui->tabWidget_main);
+    historyTab->setObjectName(QString(AppConstants::TaskHistory::TabObjectName));
+    auto *historyLayout = new QVBoxLayout(historyTab);
+    historyLayout->setContentsMargins(0, 0, 0, 0);
+    auto *historyArea = new QScrollArea(historyTab);
+    historyArea->setObjectName(QString(AppConstants::TaskHistory::ScrollAreaObjectName));
+    historyArea->setWidgetResizable(true);
+    historyArea->setFrameShape(QFrame::NoFrame);
+    m_taskHistoryWidget = std::make_unique<TaskHistoryWidget>(historyArea);
+    historyArea->setWidget(m_taskHistoryWidget.get());
+    historyLayout->addWidget(historyArea);
+    ui->tabWidget_main->addTab(historyTab, tr("Task history"));
+    connect(m_taskHistoryWidget.get(), &TaskHistoryWidget::warningRequested, this,
+            [this](const QString &message) {
+                statusBar()->showMessage(message, AppConstants::TaskHistory::MessageTimeoutMs);
+            });
+    connect(ui->tabWidget_main, &QTabWidget::currentChanged, this, [this, historyTab](int index) {
+        if (ui->tabWidget_main->widget(index) == historyTab) {
+            m_taskHistoryWidget->reload();
+        }
+    });
     m_commandController =
         std::make_unique<CommandController>(*ui, m_stateWidgets, this, m_hashcatEnvironment);
     m_hashTypeController =
@@ -785,6 +814,7 @@ void MainWindow::bindDisabled(QAbstractButton *toggle, const QList<QWidget *> &t
 
 MainWindow::~MainWindow()
 {
+    m_taskHistoryWidget.reset();
     m_wordlistActions.reset();
     m_pcfgActions.reset();
     m_tableActions.reset();
@@ -1595,10 +1625,33 @@ AttackMode MainWindow::currentAttackMode() const
 
 void MainWindow::openHashFileClicked()
 {
-    QString hashfile = QFileDialog::getOpenFileName(this, tr("Open hash file"));
-    if (!hashfile.isEmpty()) {
-        ui->lineEdit_hashfile->setText(QDir::toNativeSeparators(hashfile));
+    const QString hashfile =
+        QFileDialog::getOpenFileName(this, tr("Open hash file or archive"), QString(),
+                                     tr("All files (*);;Encrypted archives (*.zip *.7z);;Hash "
+                                        "files (*.txt *.hash *.hc22000 *.hccapx)"));
+    if (hashfile.isEmpty()) {
+        return;
     }
+    const QString suffix = QFileInfo(hashfile).suffix();
+    if (suffix.compare(AppConstants::ArchiveImport::ZipExtension, Qt::CaseInsensitive) == 0
+        || suffix.compare(AppConstants::ArchiveImport::SevenZipExtension, Qt::CaseInsensitive) == 0
+        || ArchiveImportTask::detectFormat(hashfile) != ArchiveHashParser::Format::Unknown) {
+        importArchive(hashfile);
+        return;
+    }
+    ui->lineEdit_hashfile->setText(QDir::toNativeSeparators(hashfile));
+}
+
+bool MainWindow::importArchive(const QString &path)
+{
+    if (refuseWhileHashTypesLoad(tr("Import archive hashes"))) {
+        return false;
+    }
+    ArchiveImportDialog dialog(path, this);
+    dialog.setApplyHandler([this](int hashTypeId, const QString &hashFile) {
+        return applyIdentifiedHashType(hashTypeId, QDir::toNativeSeparators(hashFile));
+    });
+    return dialog.exec() == QDialog::Accepted;
 }
 
 void MainWindow::openOutfileClicked()
@@ -1793,20 +1846,39 @@ void MainWindow::startClicked()
     // encoded script, so no hash, mask, path or session value is parsed as
     // shell code. The terminal stays open after hashcat exits, as before.
     // Every program is the resolved absolute one, never the stored text.
+    const QStringList arguments = CommandBuilder::build(context.options);
     const LaunchCommand command = TerminalCatalog::launchCommand(
         context.configuredTerminal, terminals.value(context.configuredTerminal),
-        context.resolvedHashcatPath, CommandBuilder::build(context.options), true,
-        showLaunchCommand());
+        context.resolvedHashcatPath, arguments, true, showLaunchCommand());
     if (command.refusal != LaunchCommand::Refusal::None) {
         showLaunchMessage(messageFor(command, context.configuredTerminal));
         return;
     }
 
+    TaskHistoryStore history;
+    const QString modeName = ui->comboBox_hash_type->currentText();
+    const auto dialect = TerminalCatalog::isPowerShell(context.configuredTerminal)
+                             ? CommandPreview::Dialect::PowerShell
+                             : CommandPreview::Dialect::Posix;
+    const TaskHistoryEntry entry =
+        history.prepare(context.options, context.resolvedHashcatPath, modeName,
+                        CommandPreview::format(context.resolvedHashcatPath, arguments, dialect));
     QString launchError;
     if (!TerminalCatalog::launchDetached(command, context.resolvedHashcatPath, &launchError)) {
+        history.discardPrepared(entry);
         showPlainMessage(
             this, QMessageBox::Warning, tr("Launch failed"),
             tr("Could not start “%1”: %2").arg(context.configuredTerminal, launchError));
+        return;
+    }
+    if (history.append(entry)) {
+        m_taskHistoryWidget->recordAdded(entry.id);
+    } else {
+        history.discardPrepared(entry);
+        statusBar()->showMessage(
+            tr("The task was submitted, but its history could not be saved: %1")
+                .arg(history.error()),
+            AppConstants::TaskHistory::MessageTimeoutMs);
     }
 }
 

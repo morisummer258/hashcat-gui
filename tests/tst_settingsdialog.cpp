@@ -81,6 +81,12 @@ QJsonValue importableValue(QLatin1StringView key, const Ui::SettingsDialog &ui)
     if (key == AppConstants::SettingsKeys::Language) {
         return QStringLiteral("de");
     }
+    if (key == AppConstants::SettingsKeys::ZipExtractor
+        || key == AppConstants::SettingsKeys::SevenZipExtractor
+        || key == AppConstants::SettingsKeys::ZipInterpreter
+        || key == AppConstants::SettingsKeys::SevenZipInterpreter) {
+        return QStringLiteral("/imported/archive-tool");
+    }
     return {};
 }
 
@@ -130,7 +136,10 @@ class TestSettingsDialog : public QObject
 private slots:
     void init();
     void languageComboStoresLocaleCodes();
+    void archiveToolSettingsSurviveSavingOtherSettings();
+    void unknownLanguageCodeFallsBackToSystemDefault_data();
     void unknownLanguageCodeFallsBackToSystemDefault();
+    void staleLanguageCodeDoesNotDemandARestart_data();
     void staleLanguageCodeDoesNotDemandARestart();
     void selectPathClickedAcceptsAnExecutable();
     void selectPathClickedRejectsAPlainFile();
@@ -199,6 +208,8 @@ void TestSettingsDialog::languageComboStoresLocaleCodes()
     const int languages = int(std::size(AppConstants::Languages::Available));
     QCOMPARE(dialog.ui->comboBox_language->count(), languages + 1);
     QCOMPARE(dialog.ui->comboBox_language->itemData(0).toString(), QString());
+    QCOMPARE(dialog.ui->comboBox_language->findData(QStringLiteral("zh_CN")), -1);
+    QCOMPARE(dialog.ui->comboBox_language->findData(QStringLiteral("zh_TW")), -1);
 
     for (int i = 0; i < languages; ++i) {
         const auto &language = AppConstants::Languages::Available.at(i);
@@ -231,25 +242,40 @@ void TestSettingsDialog::languageComboStoresLocaleCodes()
 // A code we no longer offer (a hand-edited file, a removed catalog): the
 // combo falls back to what a fresh install would show, and opening the
 // dialog alone must not rewrite the stored value behind the user's back.
+void TestSettingsDialog::unknownLanguageCodeFallsBackToSystemDefault_data()
+{
+    QTest::addColumn<QString>("code");
+    QTest::newRow("unknown") << QStringLiteral("xx");
+    QTest::newRow("removed-simplified-chinese") << QStringLiteral("zh_CN");
+    QTest::newRow("removed-traditional-chinese") << QStringLiteral("zh_TW");
+}
+
 void TestSettingsDialog::unknownLanguageCodeFallsBackToSystemDefault()
 {
-    SettingsManager::instance().setKey(AppConstants::SettingsKeys::Language, QStringLiteral("xx"));
+    QFETCH(QString, code);
+    SettingsManager::instance().setKey(AppConstants::SettingsKeys::Language, code);
 
     SettingsDialog dialog(nullptr, quietQuery());
     QCOMPARE(dialog.ui->comboBox_language->currentIndex(), 0);
     QCOMPARE(dialog.ui->comboBox_language->currentData().toString(), QString());
 
     QCOMPARE(SettingsManager::instance().getKey<QString>(AppConstants::SettingsKeys::Language),
-             QStringLiteral("xx"));
+             code);
 }
 
 // The regression the stale-code fallback used to set off: with a code no
 // longer offered stored and the combo showing "System default", saving after
-// changing only the hashcat path is no language change at all - no restart
-// dialog, no rewrite of the key to something the user never picked.
+// changing only the hashcat path needs no restart. Save stores the system
+// default already shown by the combo.
+void TestSettingsDialog::staleLanguageCodeDoesNotDemandARestart_data()
+{
+    unknownLanguageCodeFallsBackToSystemDefault_data();
+}
+
 void TestSettingsDialog::staleLanguageCodeDoesNotDemandARestart()
 {
-    SettingsManager::instance().setKey(AppConstants::SettingsKeys::Language, QStringLiteral("xx"));
+    QFETCH(QString, code);
+    SettingsManager::instance().setKey(AppConstants::SettingsKeys::Language, code);
 
     SettingsDialog dialog(nullptr, quietQuery());
     dialog.ui->lineEdit_hc_path->setText(QStringLiteral("/opt/somewhere/hashcat"));
@@ -1109,23 +1135,59 @@ void TestSettingsDialog::savedSettingsCoverEveryKnownKey()
     QCOMPARE(exportedKeys, knownKeys);
 }
 
-// Every key of the table is checked against its type before it is applied: a
-// file that gives all of them a value of the wrong type names all of them.
+void TestSettingsDialog::archiveToolSettingsSurviveSavingOtherSettings()
+{
+    auto &settings = SettingsManager::instance();
+    const auto keys = {AppConstants::SettingsKeys::ZipExtractor,
+                       AppConstants::SettingsKeys::SevenZipExtractor,
+                       AppConstants::SettingsKeys::ZipInterpreter,
+                       AppConstants::SettingsKeys::SevenZipInterpreter};
+    for (const auto key : keys) {
+        settings.setKey(QString(key), QStringLiteral("existing-") + key);
+    }
+    QVERIFY(settings.sync());
+    {
+        SettingsDialog dialog(nullptr, quietQuery());
+        QVERIFY(QMetaObject::invokeMethod(&dialog, "saveClicked"));
+        QCOMPARE(dialog.result(), int(QDialog::Accepted));
+    }
+    QJsonObject imported;
+    for (const auto key : keys) {
+        QCOMPARE(settings.getKey<QString>(QString(key)), QStringLiteral("existing-") + key);
+        imported.insert(QString(key), QStringLiteral("imported-") + key);
+    }
+    {
+        SettingsDialog dialog(nullptr, quietQuery());
+        QVERIFY(dialog.applyImportedSettings(imported).isEmpty());
+        dialog.reject();
+    }
+    for (const auto key : keys) {
+        QCOMPARE(settings.getKey<QString>(QString(key)), QStringLiteral("existing-") + key);
+    }
+    {
+        SettingsDialog dialog(nullptr, quietQuery());
+        QVERIFY(dialog.applyImportedSettings(imported).isEmpty());
+        QVERIFY(QMetaObject::invokeMethod(&dialog, "saveClicked"));
+        QCOMPARE(dialog.result(), int(QDialog::Accepted));
+    }
+    for (const auto key : keys) {
+        QCOMPARE(settings.getKey<QString>(QString(key)), QStringLiteral("imported-") + key);
+    }
+}
+
+// Test each key separately so the bounded diagnostic cannot hide a rejection.
 void TestSettingsDialog::everyKnownKeyIsTypeChecked()
 {
-    QJsonObject stored;
     for (const AppConstants::SettingsKeys::Entry &entry : AppConstants::SettingsKeys::All) {
+        SettingsDialog dialog(nullptr, quietQuery());
         const QJsonValue wrong = entry.type == AppConstants::SettingsKeys::Type::Boolean
                                      ? QJsonValue(QStringLiteral("true"))
                                      : QJsonValue(true);
+        QJsonObject stored;
         stored.insert(QString(entry.key), wrong);
-    }
+        const QStringList notes = dialog.applyImportedSettings(stored);
 
-    SettingsDialog dialog(nullptr, quietQuery());
-    const QStringList notes = dialog.applyImportedSettings(stored);
-
-    QCOMPARE(notes.size(), 1);
-    for (const AppConstants::SettingsKeys::Entry &entry : AppConstants::SettingsKeys::All) {
+        QCOMPARE(notes.size(), 1);
         QVERIFY2(notes.first().contains(QString(entry.key)), qPrintable(notes.first()));
     }
 }
@@ -1149,7 +1211,8 @@ void TestSettingsDialog::everyKnownKeyIsApplied()
 
         // The value reached the dialog, or the import named the value it could
         // not use here. A key that is neither was never looked at.
-        const bool applied = dialogShows(*dialog.ui, entry.key, value);
+        const bool applied = dialogShows(*dialog.ui, entry.key, value)
+                             || dialog.m_archiveToolSettings.value(QString(entry.key)) == value;
         QVERIFY2(applied || !notes.isEmpty(),
                  qPrintable(QStringLiteral("the setting %1 was neither applied nor named")
                                 .arg(QString(entry.key))));

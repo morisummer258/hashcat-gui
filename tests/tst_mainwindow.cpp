@@ -15,6 +15,8 @@
 #include "shortcutsdialog.h"
 #include "statefile.h"
 #include "statewidgets.h"
+#include "taskhistorystore.h"
+#include "taskhistorywidget.h"
 #include "testenvironment.h"
 #include "ui_mainwindow.h"
 #include "widgetstateserializer.h"
@@ -48,6 +50,8 @@
 #include <QSet>
 #include <QSpinBox>
 #include <QStandardPaths>
+#include <QTableWidget>
+#include <QTextEdit>
 #include <QTimer>
 #include <QToolButton>
 #include <QToolTip>
@@ -103,6 +107,7 @@ private slots:
     void exampleSessionFilesAreValid();
     void exampleSessionsProduceTheGoldenArguments();
     void stateWidgetRegistryCoversTheForm();
+    void taskHistoryTabReadsSavedTasks();
     void loadExampleSessionNeedsAConfirmation();
     void loadExampleSessionAppliesTheBundledSession();
     void loadExampleSessionUnpacksItsDataFiles();
@@ -748,6 +753,41 @@ void TestMainWindow::stateWidgetRegistryCoversTheForm()
     QCOMPARE(names(actual.spinBoxes), names(expected.spinBoxes));
     QCOMPARE(names(actual.doubleSpinBoxes), names(expected.doubleSpinBoxes));
     QCOMPARE(names(actual.listWidgets), names(expected.listWidgets));
+}
+
+void TestMainWindow::taskHistoryTabReadsSavedTasks()
+{
+    TestEnvironment::useMissingHashcatPath();
+    TaskHistoryStore store;
+    HashcatOptions options;
+    options.hashFile = QStringLiteral("098f6bcd4621d373cade4e832627b4f6");
+    options.hashType = 0;
+    const QString command = QStringLiteral("hashcat -m 0 test.hash words.txt");
+    const TaskHistoryEntry entry = store.prepare(
+        options,
+        SettingsManager::instance().getKey<QString>(AppConstants::SettingsKeys::HashcatPath),
+        QStringLiteral("MD5"), command);
+    QVERIFY2(store.append(entry), qPrintable(store.error()));
+
+    MainWindow window;
+    auto *history = window.findChild<TaskHistoryWidget *>();
+    QVERIFY(history);
+    auto *tab = window.findChild<QWidget *>(QString(AppConstants::TaskHistory::TabObjectName));
+    QVERIFY(tab);
+    auto *ui = MainWindowTestAccess::ui(window);
+    QVERIFY(ui->tabWidget_main->indexOf(tab) >= 0);
+    ui->tabWidget_main->setCurrentWidget(tab);
+    auto *tasks =
+        history->findChild<QTableWidget *>(QString(AppConstants::TaskHistory::TasksObjectName));
+    QVERIFY(tasks);
+    QCOMPARE(tasks->rowCount(), 1);
+    auto *details =
+        history->findChild<QTextEdit *>(QString(AppConstants::TaskHistory::CommandObjectName));
+    QVERIFY(details);
+    QVERIFY(details->isReadOnly());
+    QVERIFY(details->toPlainText().contains(command));
+    QCOMPARE(stateWidgetNames(MainWindowTestAccess::stateWidgets(window)),
+             stateWidgetNames(collectStateWidgets(&window)));
 }
 
 // Like a reset, loading an example throws away the session in the form, so

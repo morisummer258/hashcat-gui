@@ -212,7 +212,14 @@ void TestUpdateChecker::readsTheLatestRelease()
     // The request goes to the endpoint the checker was given and says who
     // asked, which the API requires.
     QVERIFY(server.request().contains(QByteArrayLiteral("GET /latest HTTP/1.1")));
-    QVERIFY(server.request().contains(QByteArrayLiteral("User-Agent: hashcat-gui/0.8.0")));
+    const QByteArray headerName = QByteArrayLiteral("User-Agent:");
+    QByteArray userAgent;
+    for (const QByteArray &line : server.request().split('\n')) {
+        if (line.left(headerName.size()).compare(headerName, Qt::CaseInsensitive) == 0) {
+            userAgent = line.mid(headerName.size()).trimmed();
+        }
+    }
+    QCOMPARE(userAgent, QByteArrayLiteral("hashcat-gui/0.8.0"));
 }
 
 void TestUpdateChecker::reportsHttpError()

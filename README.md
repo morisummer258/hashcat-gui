@@ -13,8 +13,10 @@ A graphical user interface for [hashcat](https://github.com/hashcat/hashcat/), t
 - **Preview and run** — the live preview shows the exact `hashcat` command, with optional short parameter names. Run it directly in a terminal of your choice, or copy it to the clipboard and take it from there.
 - **A runnable example for each mode** — a bundled session with its own wordlist, rules or table lets you check the setup before running your own data.
 - **Hash identification** — lists the modes matching a hash and applies the chosen one to the attack.
+- **Encrypted archive import** — choose a ZIP or 7z archive, extract its password hashes, and select the matching hashcat mode automatically.
 - **Potfile inspection** — shows cracked hashes and raw entries with masked plaintexts, export and statistics.
 - **Session saving** — the last session is restored automatically; sessions and settings can be exported and imported.
+- **Task history** — submitted tasks are saved locally, with their commands and cached recovered hashes available after restarting.
 - **Real list management** — several wordlists, rule slots, PCFG rulesets, tables and feed arguments with per-row include checkboxes.
 - **Native packaging** — packages for openSUSE, Fedora, Debian and Ubuntu, a Windows build, and a Linux AppImage.
 
@@ -99,6 +101,30 @@ ctest --test-dir build --output-on-failure
 
 The tests need the Qt6 Test module. If it is missing the build says so and simply has no tests to run. They need no display: they run with `QT_QPA_PLATFORM=offscreen`. To leave the tests out of the build entirely, configure with `-DBUILD_TESTING=OFF`.
 
+### Import an encrypted ZIP or 7z archive
+
+1. Click **Open…** beside the hash input and choose a `.zip` or `.7z` file.
+2. In the import dialog, select an archive hash extractor. ZIP archives use `zip2john` from [John the Ripper Jumbo](https://www.openwall.com/john/); 7z archives use [7z2hashcat](https://github.com/philsmd/7z2hashcat) or John Jumbo's `7z2john`.
+3. Click **Import**. The extracted hash file and its algorithm are applied to the current attack. Choose a wordlist or mask, then start password recovery as usual.
+
+Extractors are separate tools; they are not bundled with hashcat-gui. The dialog searches `PATH` and the application's `tools/` directory, and remembers the tool selected after a successful import. A native executable needs no interpreter. Python or Perl scripts need the corresponding interpreter; leave the interpreter field empty for automatic discovery, or select its executable. On Windows, Perl discovery first checks for portable Strawberry Perl at `../perl/perl/bin/perl.exe` or `perl/perl/bin/perl.exe` relative to the extractor's directory, the application's `tools/` directory and the application directory, then searches `PATH`. An explicitly selected interpreter takes precedence. The extractor process also receives the interpreter's binary directory and any existing Strawberry Perl `c/bin` and `perl/site/bin` directories on its `PATH`. Perl-based 7z extractors need `Compress::Raw::Lzma` for compressed archive headers. Windows users can use the standalone `7z2hashcat.exe` build instead.
+
+Import runs in the background and can be canceled. It reads the original archive and stores normalized hashes under the application's `imported-hashes/` data directory so saved sessions continue to work after restarting. The original archive remains available; deleting an imported hash file will make a session referencing it unusable.
+
+Supported encryption includes 7z, WinZip AES, and PKZIP/ZipCrypto. Unencrypted archives, unsupported encryption, external data references, mixed hash modes and oversized hashes produce an error instead of changing the attack. ZIP entries with different passwords may require extracting an individual entry with `zip2john -o <entry>` and importing that hash file normally.
+
+Tests for process handling and parsing run in the normal suite. To also exercise real extractors against the bundled synthetic archives, set `HASHCAT_GUI_TEST_ZIP_EXTRACTOR` and `HASHCAT_GUI_TEST_7Z_EXTRACTOR` to their executable paths before running CTest.
+
+### Task history and recovered hashes
+
+The **Task history** tab lists tasks submitted with **Start**, including the submission time, hash input, hash mode, session and command. Select a task and click **Refresh recovery** to read its recovered hashes and passwords from the potfile. The query uses the task's original hashcat executable, hash mode and potfile settings, and can be canceled. Successful query results are cached for the next launch.
+
+Click **Delete selected record** to remove the selected task, or **Delete all records** to clear history after confirmation. Deletion removes the saved records, cached recovery results and their managed input snapshots. Original input files, potfiles and running cracking tasks are preserved.
+
+History is saved separately from sessions under the application's `task-history/` data directory. Hash input files up to 8 MiB are copied before submission so a later `--remove` or deletion of the original does not lose the query input. For larger files or an unsuccessful copy, history uses the original file and displays a note. Tasks from before this feature was installed cannot be reconstructed automatically.
+
+A submitted terminal does not report task completion to the GUI; history records submission and potfile recovery results. Select a known hash mode before submitting a task to enable potfile verification; tasks submitted with automatic mode detection, potfile saving disabled or Association mode cannot be refreshed against a potfile. Canceling a history query leaves the cracking task running.
+
 ### GitHub Actions
 
 - **CI Build** (`.github/workflows/ci.yml`) runs on pushes and pull requests to `master`, and can also be started from the Actions tab. It builds and tests with GCC and Clang on Linux and Windows, plus an AddressSanitizer/UndefinedBehaviorSanitizer build on Linux. Qt translations are required in every build. JUnit reports and CTest logs are uploaded as artifacts for 14 days, including on test failures.
@@ -109,7 +135,7 @@ The tests need the Qt6 Test module. If it is missing the build says so and simpl
 
 The catalogs live in `translations/` and are compiled into the executable, so there is nothing to install at run time.
 
-The UI follows the environment's language by default; an explicit language can be chosen instead.
+The UI follows a supported environment language by default; an explicit language can be chosen instead. Unsupported languages use the English source text. Simplified and Traditional Chinese translations are no longer included.
 
 The catalogs are refreshed with:
 

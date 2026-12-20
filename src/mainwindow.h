@@ -32,6 +32,7 @@ class CommandController;
 class HashTypeController;
 class PathListActions;
 class SessionController;
+class TaskHistoryWidget;
 struct LaunchMessage;
 
 class MainWindow : public QMainWindow
@@ -122,6 +123,7 @@ private:
     std::unique_ptr<CommandController> m_commandController;
     std::unique_ptr<HashTypeController> m_hashTypeController;
     std::unique_ptr<SessionController> m_sessionController;
+    std::unique_ptr<TaskHistoryWidget> m_taskHistoryWidget;
 
     // The widgets the serializer and the command wiring use. Filled once in
     // configureWidgets(); not every command widget is persisted and vice
@@ -186,6 +188,7 @@ private:
 
     // The Identify dialog's apply handler; false keeps the dialog open.
     bool applyIdentifiedHashType(int hashTypeId, const std::optional<QString> &input);
+    bool importArchive(const QString &path);
 
     // Presents what LaunchValidator::validate() reported
     void showLaunchError(const LaunchValidator::LaunchProblem &problem,

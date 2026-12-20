@@ -46,8 +46,6 @@ inline constexpr auto Available = std::to_array<Language>({
     {"sr", "Srpski"},
     {"tr", "Türkçe"},
     {"uk", "Українська"},
-    {"zh_CN", "简体中文"},
-    {"zh_TW", "繁體中文"},
 });
 // What a fresh install gets before anything was ever saved, and what the
 // dialog falls back to when the key holds a code that is no longer offered:
@@ -71,6 +69,10 @@ inline constexpr QLatin1StringView RestoreSession{"restoreSession"};
 inline constexpr QLatin1StringView ColorScheme{"colorScheme"};
 // Locale code of the UI language, see the Languages namespace above.
 inline constexpr QLatin1StringView Language{"language"};
+inline constexpr QLatin1StringView ZipExtractor{"zipExtractor"};
+inline constexpr QLatin1StringView SevenZipExtractor{"sevenZipExtractor"};
+inline constexpr QLatin1StringView ZipInterpreter{"zipInterpreter"};
+inline constexpr QLatin1StringView SevenZipInterpreter{"sevenZipInterpreter"};
 
 // The type of value a stored setting takes. The import checks a value against
 // the type of its key before it applies it.
@@ -100,6 +102,10 @@ inline constexpr auto All = std::to_array<Entry>({
     {RestoreSession, Type::Boolean, "", true},
     {ColorScheme, Type::String, "", false},
     {Language, Type::String, Languages::Default, false},
+    {ZipExtractor, Type::String, "", false},
+    {SevenZipExtractor, Type::String, "", false},
+    {ZipInterpreter, Type::String, "", false},
+    {SevenZipInterpreter, Type::String, "", false},
 });
 
 // The default of a setting, in the type the setting takes.
@@ -168,6 +174,69 @@ inline constexpr qint64 MaxStateFileBytes = Q_INT64_C(8) * 1024 * 1024;
 // The folder windeployqt writes the combined Qt catalogs into.
 inline constexpr QLatin1StringView QtTranslationsDirectory{"translations"};
 } // namespace Files
+
+namespace ArchiveImport
+{
+inline constexpr QLatin1StringView HashDirectory{"imported-hashes"};
+inline constexpr QLatin1StringView HashSuffix{".hash"};
+inline constexpr QLatin1StringView ToolsDirectory{"tools"};
+inline constexpr QLatin1StringView ZipExtension{"zip"};
+inline constexpr QLatin1StringView SevenZipExtension{"7z"};
+inline constexpr QLatin1StringView PythonExtension{"py"};
+inline constexpr QLatin1StringView PerlExtension{"pl"};
+inline constexpr auto ZipExtractors = std::to_array<QLatin1StringView>({
+    QLatin1StringView{"zip2john.exe"},
+    QLatin1StringView{"zip2john"},
+    QLatin1StringView{"zip2john.py"},
+});
+inline constexpr auto SevenZipExtractors = std::to_array<QLatin1StringView>({
+    QLatin1StringView{"7z2hashcat.exe"},
+    QLatin1StringView{"7z2hashcat"},
+    QLatin1StringView{"7z2hashcat.pl"},
+    QLatin1StringView{"7z2john.exe"},
+    QLatin1StringView{"7z2john"},
+    QLatin1StringView{"7z2john.pl"},
+});
+inline constexpr auto PythonInterpreters = std::to_array<QLatin1StringView>({
+    QLatin1StringView{"python3"},
+    QLatin1StringView{"python"},
+});
+inline constexpr QLatin1StringView PerlInterpreter{"perl"};
+inline constexpr auto PortablePerlPaths = std::to_array<QLatin1StringView>({
+    QLatin1StringView{"../perl/perl/bin/perl.exe"},
+    QLatin1StringView{"perl/perl/bin/perl.exe"},
+});
+inline constexpr auto PerlRuntimeDirectories = std::to_array<QLatin1StringView>({
+    QLatin1StringView{"../../c/bin"},
+    QLatin1StringView{"../site/bin"},
+});
+inline constexpr QLatin1StringView ProcessPathEnvironmentVariable{"PATH"};
+inline constexpr QLatin1StringView LocaleEnvironmentVariable{"LC_ALL"};
+inline constexpr QLatin1StringView WindowsZipLocale{"en_US.UTF-8"};
+inline constexpr QLatin1StringView SevenZipMarker{"$7z$"};
+inline constexpr QLatin1StringView WinZipMarker{"$zip2$"};
+inline constexpr QLatin1StringView PkzipMarker{"$pkzip$"};
+inline constexpr QLatin1StringView PkzipTwoMarker{"$pkzip2$"};
+inline constexpr QLatin1StringView WinZipTerminator{"$/zip2$"};
+inline constexpr QLatin1StringView PkzipTerminator{"$/pkzip$"};
+inline constexpr QLatin1StringView PkzipTwoTerminator{"$/pkzip2$"};
+inline constexpr QLatin1StringView SecureZipMarker{"$zip3$"};
+inline constexpr QLatin1StringView ExternalZipDataMarker{"ZFILE"};
+inline constexpr int SevenZipHashType = 11600;
+inline constexpr int WinZipHashType = 13600;
+inline constexpr int PkzipCompressedHashType = 17200;
+inline constexpr int PkzipStoredHashType = 17210;
+inline constexpr int PkzipCompressedMultiHashType = 17220;
+inline constexpr int PkzipMixedMultiHashType = 17225;
+inline constexpr int PkzipChecksumHashType = 17230;
+inline constexpr int TimeoutMs = 120000;
+inline constexpr qsizetype MaxOutputBytes = qsizetype{32} * 1024 * 1024;
+inline constexpr qsizetype MaxErrorBytes = qsizetype{64} * 1024;
+inline constexpr qsizetype MaxLineBytes = qsizetype{16} * 1024 * 1024;
+inline constexpr qsizetype MaxHashes = 256;
+inline constexpr quint64 MaxArchiveDataBytes = quint64{8} * 1024 * 1024;
+inline constexpr quint64 MaxPkzipDataBytes = quint64{320} * 1024;
+} // namespace ArchiveImport
 
 // The session format: widgets are stored by object name, so a name is part of
 // it. An older file is applied and its unusable values are named; a newer one
@@ -473,6 +542,62 @@ inline constexpr int QueryTeardownMs = 2000;
 // need room for several hundred thousand entries.
 inline constexpr qsizetype QueryOutputLimitBytes = qsizetype{256} * 1024 * 1024;
 } // namespace Hashcat
+
+namespace TaskHistory
+{
+inline constexpr QLatin1StringView Directory{"task-history"};
+inline constexpr QLatin1StringView FileName{"history.json"};
+inline constexpr QLatin1StringView LockFileName{"history.lock"};
+inline constexpr QLatin1StringView InputsDirectory{"inputs"};
+inline constexpr QLatin1StringView InputSuffix{".hash"};
+inline constexpr int Version = 1;
+inline constexpr qint64 MaxFileBytes = qint64{32} * 1024 * 1024;
+inline constexpr qint64 MaxInputBytes = qint64{8} * 1024 * 1024;
+inline constexpr qsizetype MaxEntries = 500;
+inline constexpr int MaxRecoveredEntries = Hashcat::PotfileMaxEntries;
+inline constexpr qsizetype MaxStringCharacters = qsizetype{16} * 1024 * 1024;
+inline constexpr int MessageTimeoutMs = 10000;
+inline constexpr QLatin1StringView TabObjectName{"tab_history"};
+inline constexpr QLatin1StringView ScrollAreaObjectName{"scrollArea_history"};
+inline constexpr QLatin1StringView TasksObjectName{"taskHistoryTasks"};
+inline constexpr QLatin1StringView RecoveredObjectName{"taskHistoryRecovered"};
+inline constexpr QLatin1StringView CommandObjectName{"taskHistoryCommand"};
+inline constexpr QLatin1StringView StatusObjectName{"taskHistoryStatus"};
+inline constexpr QLatin1StringView RefreshObjectName{"taskHistoryRefresh"};
+inline constexpr QLatin1StringView CancelObjectName{"taskHistoryCancel"};
+inline constexpr QLatin1StringView ReloadObjectName{"taskHistoryReload"};
+inline constexpr QLatin1StringView RemoveObjectName{"taskHistoryRemove"};
+inline constexpr QLatin1StringView ClearObjectName{"taskHistoryClear"};
+inline constexpr QLatin1StringView VersionKey{"version"};
+inline constexpr QLatin1StringView EntriesKey{"entries"};
+inline constexpr QLatin1StringView IdKey{"id"};
+inline constexpr QLatin1StringView SubmittedAtKey{"submittedAt"};
+inline constexpr QLatin1StringView HashcatPathKey{"hashcatPath"};
+inline constexpr QLatin1StringView HashInputKey{"hashInput"};
+inline constexpr QLatin1StringView HashInputIsFileKey{"hashInputIsFile"};
+inline constexpr QLatin1StringView QueryHashInputKey{"queryHashInput"};
+inline constexpr QLatin1StringView HashModeNameKey{"hashModeName"};
+inline constexpr QLatin1StringView CommandKey{"command"};
+inline constexpr QLatin1StringView SessionKey{"session"};
+inline constexpr QLatin1StringView SnapshotNoteKey{"snapshotNote"};
+inline constexpr QLatin1StringView ParseKey{"parse"};
+inline constexpr QLatin1StringView HashTypeKey{"hashType"};
+inline constexpr QLatin1StringView HashRecipeKey{"hashRecipe"};
+inline constexpr QLatin1StringView HexSaltKey{"hexSalt"};
+inline constexpr QLatin1StringView UsernameKey{"username"};
+inline constexpr QLatin1StringView PotfileEnabledKey{"potfileEnabled"};
+inline constexpr QLatin1StringView PotfilePathKey{"potfilePath"};
+inline constexpr QLatin1StringView RecoveredKey{"recovered"};
+inline constexpr QLatin1StringView RecoveryNoteKey{"recoveryNote"};
+inline constexpr QLatin1StringView CrackedKey{"cracked"};
+inline constexpr QLatin1StringView LeftKey{"left"};
+inline constexpr QLatin1StringView CheckedAtKey{"checkedAt"};
+inline constexpr QLatin1StringView HashKey{"hash"};
+inline constexpr QLatin1StringView PlainKey{"plain"};
+inline constexpr QLatin1StringView EmptyPlainKey{"emptyPlain"};
+inline constexpr QLatin1StringView EncryptedKey{"encrypted"};
+inline constexpr QLatin1StringView HashIsFileKey{"hashIsFile"};
+} // namespace TaskHistory
 
 } // namespace AppConstants
 

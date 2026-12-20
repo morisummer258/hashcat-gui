@@ -11,6 +11,7 @@
 #include "mainwindowtestaccess.h"
 #include "mainwindowtesthelpers.h"
 #include "settingsmanager.h"
+#include "taskhistorystore.h"
 #include "terminalcatalog.h"
 #include "testenvironment.h"
 #include "ui_mainwindow.h"
@@ -596,6 +597,14 @@ void TestLaunch::startLaunchesTheTerminal()
     QVERIFY2(launched.contains(hashcat), qPrintable(launched.join(QLatin1Char(' '))));
     QVERIFY2(launched.contains(wordlist), qPrintable(launched.join(QLatin1Char(' '))));
     QVERIFY(launched.contains(QStringLiteral("--attack-mode")));
+    TaskHistoryStore history;
+    QVERIFY2(history.error().isEmpty(), qPrintable(history.error()));
+    QCOMPARE(history.entries().size(), 1);
+    const TaskHistoryEntry entry = history.entries().first();
+    QCOMPARE(entry.hashcatPath, hashcat);
+    QCOMPARE(entry.hashInput, QStringLiteral("a-hash"));
+    QVERIFY(entry.command.contains(wordlist));
+    QCOMPARE(entry.cracked, -1);
 }
 
 int main(int argc, char *argv[])

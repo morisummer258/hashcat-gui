@@ -211,6 +211,17 @@ public:
         QDir(QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))
                  .filePath(QString(Examples::DataDirectory)))
             .removeRecursively();
+        const QString dataDirectory =
+            QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+        const QString historyDirectory =
+            QDir(dataDirectory).filePath(QString(AppConstants::TaskHistory::Directory));
+        const QFileInfo historyInfo(historyDirectory);
+        if (!QStandardPaths::isTestModeEnabled() || !QDir::isAbsolutePath(dataDirectory)
+            || historyInfo.absolutePath() != QDir(dataDirectory).absolutePath()
+            || historyInfo.isSymLink()) {
+            qFatal("Refusing to remove a history directory outside the test data root");
+        }
+        QDir(historyDirectory).removeRecursively();
         TestEnvironment::resetSettings();
 
         // Save applies the color scheme to the whole application, and the import

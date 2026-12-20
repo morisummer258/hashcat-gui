@@ -47,6 +47,10 @@ void TestTranslations::everyOfferedLanguageIsEmbedded()
 // offer is dead weight the dialog forgot about.
 void TestTranslations::everyEmbeddedCatalogIsOffered()
 {
+    QVERIFY2(!QFile::exists(QStringLiteral(":/i18n/hashcat-gui_zh_CN.qm")),
+             "the removed Simplified Chinese catalog is still embedded");
+    QVERIFY2(!QFile::exists(QStringLiteral(":/i18n/hashcat-gui_zh_TW.qm")),
+             "the removed Traditional Chinese catalog is still embedded");
 #ifndef HASHCAT_GUI_QM_EMBEDDED
     QSKIP("built without Qt6 LinguistTools - there are no catalogs to embed");
 #endif

@@ -88,6 +88,11 @@ struct MainWindowTestAccess {
         return window.applyIdentifiedHashType(id, input);
     }
 
+    static bool importArchive(MainWindow &window, const QString &path)
+    {
+        return window.importArchive(path);
+    }
+
     static HashTypeLoader &hashTypeLoader(MainWindow &window)
     {
         return window.m_hashTypeController->m_loader;

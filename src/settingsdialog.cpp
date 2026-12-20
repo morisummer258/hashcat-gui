@@ -74,7 +74,7 @@ bool hasSelectableTerminal(const QComboBox &combo)
 // configuredTerminal is the terminal the last applied value named: the combo
 // shows no selection for one that is not installed, and Save keeps it.
 QJsonValue widgetValue(const Ui::SettingsDialog &ui, QLatin1StringView key,
-                       const QString &configuredTerminal)
+                       const QString &configuredTerminal, const QJsonObject &archiveTools)
 {
     if (key == AppConstants::SettingsKeys::HashcatPath) {
         return ui.lineEdit_hc_path->text();
@@ -103,6 +103,12 @@ QJsonValue widgetValue(const Ui::SettingsDialog &ui, QLatin1StringView key,
     }
     if (key == AppConstants::SettingsKeys::Language) {
         return ui.comboBox_language->currentData().toString();
+    }
+    if (key == AppConstants::SettingsKeys::ZipExtractor
+        || key == AppConstants::SettingsKeys::SevenZipExtractor
+        || key == AppConstants::SettingsKeys::ZipInterpreter
+        || key == AppConstants::SettingsKeys::SevenZipInterpreter) {
+        return archiveTools.value(QString(key)).toString();
     }
 
     return {};
@@ -251,9 +257,9 @@ void SettingsDialog::readSettings()
         const QJsonValue value =
             entry.type == AppConstants::SettingsKeys::Type::Boolean
                 ? QJsonValue(settings.getKey<bool>(
-                      key, AppConstants::SettingsKeys::defaultOf<bool>(entry.key)))
+                    key, AppConstants::SettingsKeys::defaultOf<bool>(entry.key)))
                 : QJsonValue(settings.getKey<QString>(
-                      key, AppConstants::SettingsKeys::defaultOf<QString>(entry.key)));
+                    key, AppConstants::SettingsKeys::defaultOf<QString>(entry.key)));
         applyValue(key, value, ValueSource::Stored);
     }
 
@@ -433,6 +439,13 @@ QStringList SettingsDialog::applyImportedSettings(const QJsonObject &settings)
 
 QString SettingsDialog::applyValue(const QString &key, const QJsonValue &value, ValueSource source)
 {
+    if (key == AppConstants::SettingsKeys::ZipExtractor
+        || key == AppConstants::SettingsKeys::SevenZipExtractor
+        || key == AppConstants::SettingsKeys::ZipInterpreter
+        || key == AppConstants::SettingsKeys::SevenZipInterpreter) {
+        m_archiveToolSettings.insert(key, value);
+        return {};
+    }
     if (key == AppConstants::SettingsKeys::HashcatPath) {
         const QString path = value.toString();
         ui->lineEdit_hc_path->setText(path);
@@ -661,7 +674,8 @@ void SettingsDialog::saveClicked()
     // One way out for every setting: the table names the key and its type,
     // the widget provides the value.
     for (const AppConstants::SettingsKeys::Entry &entry : AppConstants::SettingsKeys::All) {
-        const QJsonValue value = widgetValue(*ui, entry.key, m_configuredTerminal);
+        const QJsonValue value =
+            widgetValue(*ui, entry.key, m_configuredTerminal, m_archiveToolSettings);
         switch (entry.type) {
         case AppConstants::SettingsKeys::Type::Boolean:
             settings.setKey(QString(entry.key), value.toBool());
